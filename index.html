@@ -197,7 +197,7 @@ const plural=(n,a,b,c)=>{const m=n%10,h=n%100;return m==1&&h!=11?a:m>=2&&m<=4&&(
 const APPT={nails:'Ногти',hair:'Волосы',brows:'Брови / ресницы',doctor:'Врач',sport:'Спорт',meet:'Встреча',other:'Другое'};
 const TYPES={lec:'Лекция',sem:'Семинар',lab:'Лаба',other:'Пара'};
 const DKIND={bday:'День рождения',anniv:'Годовщина',other:'Важная дата'};
-const CATS={class:'Пары',appt:'Записи',task:'Задачи',date:'Даты',study:'Учёба'};
+const CATS={appt:'Записи',task:'Задачи',date:'Даты',study:'Учёба'};
 const DEFC={class:'#7a2228',appt:'#c4788a',task:'#7f9cc2',date:'#b98d35',study:'#6f8f6e'};
 const SWATCH=['#7a2228','#b4303a','#c4788a','#d99a6c','#b98d35','#6f8f6e','#4f8a8b','#7f9cc2','#5868a8','#8a6bb0','#3b2b2b'];
 
@@ -241,14 +241,14 @@ function applyLook(){
 function monday(d){const x=new Date(d);x.setHours(0,0,0,0);x.setDate(x.getDate()-dow(x)+1);return x}
 function isOdd(d){const diff=Math.round((monday(d)-monday(parse(S.settings.anchor)))/6048e5);return (Math.abs(diff)%2===0)===S.settings.anchorOdd}
 function reaOn(d){const s=ymd(d);return ((S.rea&&S.rea.lessons)||[]).filter(l=>l.date===s).map((l,i)=>({id:'r'+s+i,title:l.title,start:l.start,end:l.end,room:l.room,teacher:l.sub||'',type:l.type,weeks:'all',rea:1}))}
-function classesOn(d){const o=isOdd(d);const ds=ymd(d);return [...S.classes.filter(c=>c.date?c.date===ds:c.day===dow(d)&&(c.weeks==='all'||(c.weeks==='odd')===o)),...reaOn(d)].sort((a,b)=>mins(a.start)-mins(b.start))}
+function classesOn(d){return [];const o=isOdd(d);const ds=ymd(d);return [...S.classes.filter(c=>c.date?c.date===ds:c.day===dow(d)&&(c.weeks==='all'||(c.weeks==='odd')===o)),...reaOn(d)].sort((a,b)=>mins(a.start)-mins(b.start))}
 function apptsOn(s){return S.appts.filter(a=>a.date===s).sort((a,b)=>(mins(a.time)??0)-(mins(b.time)??0))}
 function tasksOn(s){return S.tasks.filter(t=>t.date===s)}
 function hwOn(s){return S.homework.filter(h=>h.due===s)}
 function datesOn(d){return S.dates.filter(x=>{const[,m,dd]=x.date.split('-').map(Number);return m===d.getMonth()+1&&dd===d.getDate()})}
 function nextOcc(x,from){const[,m,d]=x.date.split('-').map(Number);let n=new Date(from.getFullYear(),m-1,d);if(n<from)n=new Date(from.getFullYear()+1,m-1,d);return n}
 function today0(){const t=new Date();t.setHours(0,0,0,0);return t}
-function subjects(){const s=new Set();S.classes.forEach(c=>s.add(c.title));((S.rea&&S.rea.lessons)||[]).forEach(l=>s.add(l.title));S.homework.forEach(h=>h.subject&&s.add(h.subject));S.grades.forEach(g=>g.subject&&s.add(g.subject));return [...s].filter(Boolean).sort((a,b)=>a.localeCompare(b,'ru'))}
+function subjects(){const s=new Set();((S.rea&&S.rea.lessons)||[]).forEach(l=>s.add(l.title));S.homework.forEach(h=>h.subject&&s.add(h.subject));S.grades.forEach(g=>g.subject&&s.add(g.subject));return [...s].filter(Boolean).sort((a,b)=>a.localeCompare(b,'ru'))}
 const daysTo=s=>Math.round((parse(s)-today0())/864e5);
 const relD=s=>{const n=daysTo(s);return n===0?'сегодня':n===1?'завтра':n===-1?'вчера':fmtD(parse(s))};
 
@@ -450,12 +450,12 @@ function vToday(){
   let hero;
   if(cur){const p=Math.round((nowM-cur.a)/(cur.b-cur.a)*100);hero=`<div class="lbl"><span class="dot" style="background:#f6e6da"></span>Сейчас · ${cur.kn}</div><h2>${esc(cur.t)}</h2><div class="meta">ещё ${cur.b-nowM} мин${nxt?' · потом '+esc(nxt.t)+' в '+hm(nxt.a):''}</div><div class="bar"><i style="width:${p}%"></i></div>`}
   else if(nxt){const d=nxt.a-nowM;hero=`<div class="lbl"><span class="dot" style="background:#b9c9e2"></span>Дальше · ${nxt.kn}</div><h2>${esc(nxt.t)}</h2><div class="meta">в ${hm(nxt.a)} · через ${d>=60?Math.floor(d/60)+' ч '+(d%60)+' мин':d+' мин'}</div>`}
-  else hero=`<div class="lbl"><span class="dot" style="background:#b9c9e2"></span>${bl.length?'На сегодня всё':'Свободный день'}</div><h2>${nextTask?esc(nextTask.title):bl.length?'Всё по плану позади':'Сегодня без пар и записей'}</h2><div class="meta">${nextTask?'следующая задача':'можно отдохнуть'}</div>`;
+  else hero=`<div class="lbl"><span class="dot" style="background:#b9c9e2"></span>${bl.length?'На сегодня всё':'Свободный день'}</div><h2>${nextTask?esc(nextTask.title):bl.length?'Всё по плану позади':'Сегодня без записей'}</h2><div class="meta">${nextTask?'следующая задача':'можно отдохнуть'}</div>`;
   const pct=tk.length?Math.round(doneN/tk.length*100):0;
   const up=S.dates.map(x=>({x,n:nextOcc(x,t0)})).filter(o=>(o.n-t0)/864e5<=45).sort((a,b)=>a.n-b.n).slice(0,3);
   const upAp=S.appts.filter(a=>a.date>s).sort((a,b)=>a.date.localeCompare(b.date)||(a.time||'').localeCompare(b.time||'')).slice(0,3);
   const hw=S.homework.filter(h=>!h.done&&h.due&&daysTo(h.due)<=3).sort((a,b)=>a.due.localeCompare(b.due));
-  return `<section class="card hero">${hero}<div class="row"><span class="pill">${isOdd(now)?'Нечётная':'Чётная'} неделя</span><span class="pill">${cl.length} ${plural(cl.length,'пара','пары','пар')}</span><span class="pill">${pct}% задач</span></div></section>
+  return `<section class="card hero">${hero}<div class="row"><span class="pill">${pct}% задач</span></div></section>
   ${photoFor(now)?`<section class="card"><div class="card-h"><h2>Расписание на сегодня</h2><span class="sub">нажми, чтобы увеличить</span></div>${phImg(photoFor(now),'Расписание на сегодня')}</section>`:''}
   ${pomoCard()}
   <section class="card"><form class="qa" id="qa"><input id="qa-in" placeholder="ногти в пятницу в 15:00" aria-label="Быстро добавить" autocomplete="off"><button class="round" aria-label="Добавить">+</button></form>
@@ -463,7 +463,7 @@ function vToday(){
   <section class="card"><div class="card-h"><h2>Задачи</h2><span class="pill">${doneN} из ${tk.length}</span></div>
    ${L(tk,t=>taskItem(t),'Пока пусто. Нажми на задачу, чтобы поставить время, напоминание и заметку. ▶ запускает фокус-таймер на 25 минут.')}</section>
   ${hw.length?`<section class="card"><div class="card-h"><h2>Дедлайны</h2><span class="sub">ближайшие 3 дня</span></div>${L(hw,hwItem)}</section>`:''}
-  <section class="card"><div class="card-h"><h2>День по часам</h2><span class="sub">${DAYSF[dow(now)-1]}</span></div>${S.classes.length||bl.length?timeline(now):'<div class="empty">Расписание ещё не добавлено. Открой вкладку «Учёба», чтобы загрузить его.</div>'}</section>
+  <section class="card"><div class="card-h"><h2>День по часам</h2><span class="sub">${DAYSF[dow(now)-1]}</span></div>${bl.length?timeline(now):'<div class="empty">На сегодня ничего не запланировано.</div>'}</section>
   ${ap.length?`<section class="card"><div class="card-h"><h2>Записи сегодня</h2></div>${L(ap,a=>apptItem(a))}</section>`:''}
   <section class="card"><div class="card-h"><h2>Скоро</h2></div>${upAp.length||up.length?`<div class="list">${upAp.map(a=>apptItem(a,true)).join('')}${up.map(o=>dateItem(o.x,t0)).join('')}</div>`:'<div class="empty">Добавь ногти, встречи и дни рождения, и они появятся здесь с обратным отсчётом.</div>'}</section>`;
 }
@@ -526,19 +526,14 @@ function vStudy(){
   const subs=subjects();
   const subRow=s=>{const gs=S.grades.filter(g=>g.subject===s).sort((a,b)=>(a.date||'').localeCompare(b.date||''));const nums=gs.map(g=>parseFloat(String(g.value).replace(',','.'))).filter(n=>!isNaN(n));const avg=nums.length?(nums.reduce((a,b)=>a+b,0)/nums.length).toFixed(2).replace(/\.?0+$/,''):null;const open=S.homework.filter(h=>h.subject===s&&!h.done).length;
     return `<div class="subj"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><div><div class="ti" style="font-weight:600">${esc(s)}</div><div class="mt" style="font-size:13px;color:var(--mute)">${avg?'средний '+esc(avg)+' · ':''}${open?open+' дз':'дз нет'}</div></div><button class="btn ghost sm" data-grade="${esc(s)}">+ оценка</button></div>${gs.length?`<div class="grades">${gs.map(g=>`<button data-edit="grades:${esc(g.id)}" title="${esc(g.note||'')}">${esc(g.value)}</button>`).join('')}</div>`:''}</div>`};
-  return `<section class="card"><div class="card-h"><h2>Расписание</h2><button class="pill" id="par" style="min-height:36px">Сейчас ${isOdd(d)?'нечётная':'чётная'} неделя · поменять</button></div>
-  <div class="wkday">${btns}</div>
-  <div class="sub" style="margin:-4px 0 8px">${esc(fmtD(wd))}</div>${L(list,c=>classItem(c),'В этот день пар нет.')}
-  <div class="actions" style="margin-top:12px"><button class="btn sm" data-new="classes">+ Пара</button>${S.classes.length?'<button class="btn ghost sm" id="clr">Очистить расписание</button>':''}</div></section>
-  ${ocrCard()}
-  ${schedCard()}
+  return `${schedCard()}
   <section class="card hide"><div class="card-h"><h2>Загрузить расписание</h2></div>
   <p class="note">Сфотографируй или сделай скриншот расписания, и я сама разберу пары по дням. Можно и просто вставить текст.</p>
   ${photoPreview?`<div class="list" style="margin-bottom:10px">${photoPreview.map(c=>`<div class="item"><div class="tm">${esc(c.start)}<small>${esc(c.end)}</small></div><div class="bd"><div class="ti">${esc(c.title)}</div><div class="mt">${DAYS[c.day-1]}${c.room?' · '+esc(c.room):''}${c.weeks!=='all'?' · '+(c.weeks==='odd'?'нечёт':'чёт'):''}</div></div></div>`).join('')}</div><div class="actions"><button class="btn sm" id="pv-add">Добавить ${photoPreview.length}</button><button class="btn ghost sm" id="pv-rep">Заменить всё</button><button class="danger" id="pv-no">Отмена</button></div>`:
   `<div class="actions" style="justify-content:flex-start"><button class="btn sm" id="ph-btn" ${photoBusy?'disabled':''}>${photoBusy?'Разбираю…':'Фото расписания'}</button><button class="btn ghost sm" id="tx-btn" ${photoBusy?'disabled':''}>Вставить текстом</button></div>`}
   <textarea id="tx-in" class="hide" style="margin-top:10px" placeholder="Например: Пн 9:00-10:30 Матанализ ауд. 214 (лекция)"></textarea></section>
   <section class="card"><div class="card-h"><h2>Домашка</h2><button class="btn sm" data-new="homework">+ ДЗ</button></div>${L(hw,hwItem,hwDone?'Всё сделано, умница ✨':'Записывай задания с дедлайном, и они появятся в календаре и на экране «Сегодня».')}</section>
-  <section class="card"><div class="card-h"><h2>Предметы и оценки</h2></div>${subs.length?subs.map(subRow).join(''):'<div class="empty">Предметы появятся, когда добавишь пары или домашку.</div>'}</section>`;
+  <section class="card"><div class="card-h"><h2>Предметы и оценки</h2></div>${subs.length?subs.map(subRow).join(''):'<div class="empty">Предметы появятся, когда добавишь домашку или оценку.</div>'}</section>`;
 }
 
 function vImportant(){
@@ -605,7 +600,7 @@ function smartParse(raw){
 }
 
 /* ---------- sheet (add / edit) ---------- */
-const KINDS={tasks:'Задача',appts:'Запись',homework:'ДЗ',classes:'Пара',dates:'Дата',grades:'Оценка'};
+const KINDS={tasks:'Задача',appts:'Запись',homework:'ДЗ',dates:'Дата',grades:'Оценка'};
 let edit=null;
 function openSheet(kind,id,preDate,preset){
   if(!S[kind])return;const it=id?S[kind].find(x=>x.id===id):null;if(id&&!it)return;
