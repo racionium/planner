@@ -174,6 +174,7 @@ textarea{min-height:80px;resize:vertical}
 <input type="file" id="photo" accept="image/*" class="hide">
 <input type="file" id="mood-file" accept="image/*" multiple class="hide">
 <input type="file" id="sched-file" accept="image/*" class="hide">
+<input type="file" id="ocr-file" accept="image/*" class="hide">
 <div class="zoom hide" id="zoom" role="dialog" aria-label="Фото расписания"><img id="zoom-img" alt="Фото расписания"></div>
 
 <script>
@@ -240,7 +241,7 @@ function applyLook(){
 function monday(d){const x=new Date(d);x.setHours(0,0,0,0);x.setDate(x.getDate()-dow(x)+1);return x}
 function isOdd(d){const diff=Math.round((monday(d)-monday(parse(S.settings.anchor)))/6048e5);return (Math.abs(diff)%2===0)===S.settings.anchorOdd}
 function reaOn(d){const s=ymd(d);return ((S.rea&&S.rea.lessons)||[]).filter(l=>l.date===s).map((l,i)=>({id:'r'+s+i,title:l.title,start:l.start,end:l.end,room:l.room,teacher:l.sub||'',type:l.type,weeks:'all',rea:1}))}
-function classesOn(d){const o=isOdd(d);return [...S.classes.filter(c=>c.day===dow(d)&&(c.weeks==='all'||(c.weeks==='odd')===o)),...reaOn(d)].sort((a,b)=>mins(a.start)-mins(b.start))}
+function classesOn(d){const o=isOdd(d);const ds=ymd(d);return [...S.classes.filter(c=>c.date?c.date===ds:c.day===dow(d)&&(c.weeks==='all'||(c.weeks==='odd')===o)),...reaOn(d)].sort((a,b)=>mins(a.start)-mins(b.start))}
 function apptsOn(s){return S.appts.filter(a=>a.date===s).sort((a,b)=>(mins(a.time)??0)-(mins(b.time)??0))}
 function tasksOn(s){return S.tasks.filter(t=>t.date===s)}
 function hwOn(s){return S.homework.filter(h=>h.due===s)}
@@ -257,7 +258,7 @@ const PLAY='<svg viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z"/></svg>';
 function classItem(c,now){
   const nowM=now?now.getHours()*60+now.getMinutes():-1;
   const live=now&&nowM>=mins(c.start)&&nowM<mins(c.end);
-  return `<button class="item${live?' now':''}" ${c.rea?'data-rea="1"':`data-edit="classes:${esc(c.id)}"`}><div class="tm">${esc(c.start)}<small>${esc(c.end)}</small></div><div class="bd"><div class="ti">${esc(c.title)}</div><div class="mt"><span class="dot" style="background:var(--c-class)"></span>${esc(TYPES[c.type]||'Пара')}${c.room?' · ауд. '+esc(c.room):''}${c.teacher?' · '+esc(c.teacher):''}${c.weeks!=='all'?' · '+(c.weeks==='odd'?'нечёт':'чёт'):''}</div></div></button>`;
+  return `<button class="item${live?' now':''}" ${c.rea?'data-rea="1"':`data-edit="classes:${esc(c.id)}"`}><div class="tm">${esc(c.start)}<small>${esc(c.end)}</small></div><div class="bd"><div class="ti">${esc(c.title)}</div><div class="mt"><span class="dot" style="background:var(--c-class)"></span>${esc(TYPES[c.type]||'Пара')}${c.room?' · ауд. '+esc(c.room):''}${c.teacher?' · '+esc(c.teacher):''}${c.date?' · только '+esc(fmtD(parse(c.date))):c.weeks!=='all'?' · '+(c.weeks==='odd'?'нечёт':'чёт'):''}</div></div></button>`;
 }
 function remTxt(m){m=+m;return m===0?'в момент':m>=1440?'за день':m>=60?'за '+(m/60)+' ч':'за '+m+' мин'}
 function apptItem(a,showDate){
@@ -325,13 +326,92 @@ let PH={};try{PH=JSON.parse(localStorage.getItem('planner-sched-photos')||'{}')|
 function savePH(){try{localStorage.setItem('planner-sched-photos',JSON.stringify(PH));localStorage.setItem('planner-sched-photos-u',String(Date.now()));cloudQueue('ph');return true}catch(e){toast('Память телефона для фото заполнена, удали старые фото',6000);return false}}
 function photoFor(d){return PH['d:'+ymd(d)]||PH['w:'+ymd(monday(d))]||null}
 const phImg=(src,alt)=>src&&src.startsWith('data:image/')?`<img class="schedimg" src="${esc(src)}" alt="${esc(alt)}" data-zoom="1">`:'';
+let ocrBusy='',ocrPreview=null,ocrScope='week';
+function ocrCard(){
+  const dated=ocrPreview&&ocrPreview.some(c=>c.date);
+  return `<section class="card"><div class="card-h"><h2>Пары с фото</h2></div>
+  <p class="note">Сфотографируй или сделай скрин расписания, и я сама вытащу из него пары: день, время, предмет и аудиторию. Перед добавлением можно проверить и убрать лишнее.</p>
+  ${ocrPreview?`<div class="list">${ocrPreview.map((c,i)=>`<div class="item"><div class="tm">${esc(c.start)}<small>${esc(c.end)}</small></div><div class="bd"><div class="ti">${esc(c.title)}</div><div class="mt">${c.date?esc(fmtD(parse(c.date))):DAYSF[(c.day||1)-1]}${c.room?' · '+esc(c.room):''}${c.teacher?' · '+esc(c.teacher):''}</div></div><button class="x" data-ocrm="${i}" aria-label="Убрать">×</button></div>`).join('')}</div>
+   ${dated?`<div class="seg" style="margin-top:12px">${[['week','Повторять каждую неделю'],['dates','Только на эти даты']].map(([k,t])=>`<button aria-pressed="${ocrScope===k}" data-ocrs="${k}">${t}</button>`).join('')}</div>`:'<p class="note" style="margin-top:10px">Пары будут повторяться каждую неделю. Потом любую можно поправить, нажав на неё.</p>'}
+   <div class="actions"><button class="btn sm" id="ocr-add">Добавить ${ocrPreview.length} ${plural(ocrPreview.length,'пару','пары','пар')}</button><button class="danger" id="ocr-no">Отмена</button></div>`
+  :`<div class="two"><label class="sub" style="display:grid;gap:5px">Если день не виден на фото<select id="ocr-day">${DAYSF.slice(0,6).map((n,i)=>`<option value="${i+1}"${clsDay===i+1?' selected':''}>${n}</option>`).join('')}</select></label><span></span></div>
+   <div class="actions" style="justify-content:flex-start;margin-top:10px"><button class="btn sm" id="ocr-btn" ${ocrBusy?'disabled':''}>${ocrBusy?esc(ocrBusy):'Сканировать фото'}</button></div>`}</section>`;
+}
+let tessP=null;
+function loadTess(){if(window.Tesseract)return Promise.resolve();if(!tessP)tessP=new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';sc.onload=res;sc.onerror=()=>{tessP=null;rej()};document.head.appendChild(sc)});return tessP}
+async function ocrRun(file){
+  const fb=+($('#ocr-day')?.value||clsDay);ocrBusy='Загружаю распознавание…';render();
+  try{
+    await loadTess();ocrBusy='Читаю фото…';render();
+    const img=await shrink(file,2200,.9);
+    const r=await Tesseract.recognize(img,'rus+eng',{logger:m=>{if(m.status==='recognizing text'){const b=$('#ocr-btn');if(b)b.textContent='Читаю фото… '+Math.round(m.progress*100)+'%'}}});
+    const res=ocrBest(r.data||{},fb,new Date().getFullYear());
+    ocrBusy='';
+    if(!res.length){toast('Не нашла пар на фото. Попробуй скрин почётче или добавь пары вручную',7000);render();return}
+    ocrPreview=res;ocrScope=res.some(c=>c.date)?'dates':'week';render();
+  }catch(e){ocrBusy='';toast(navigator.onLine?'Не получилось распознать фото':'Для первого распознавания нужен интернет',6000);render()}
+}
+function ocrParse(text,fallbackDay,year){
+  const WDR=[/^(понедельник|пн)(?![а-яё])/i,/^(вторник|вт)(?![а-яё])/i,/^(среда|ср)(?![а-яё])/i,/^(четверг|чт)(?![а-яё])/i,/^(пятница|пт)(?![а-яё])/i,/^(суббота|сб)(?![а-яё])/i,/^(воскресенье|вс)(?![а-яё])/i];
+  const PT=[null,['08:30','10:00'],['10:10','11:40'],['11:50','13:20'],['14:00','15:30'],['15:40','17:10'],['17:20','18:50'],['18:55','20:25'],['20:30','22:00']];
+  const TYPE=/лекци|практ|семинар|лаборат|зач[её]т|экзамен|консульт/i,ROOM=/ауд|корп|онлайн|дистан|\b\d{1,2}\s*[-–]\s*\d{2,4}\b|\b\d{3,4}[а-я]?\b/i,TEACH=/[А-ЯЁ][а-яё]+\s+[А-ЯЁ]\.\s?[А-ЯЁ]\.?/;
+  const p2=x=>String(x).padStart(2,'0');
+  const lines=text.split(/\n+/).map(l=>l.replace(/[|_—]{2,}/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
+  let day=null,date=null,cur=null;const out=[];
+  const close=()=>{if(!cur)return;const ls=cur.lines.flatMap(l=>l.split(/(?=(?:лекци|практ|семинар|лаборат|ауд\.|аудитор))/i)).map(x=>x.trim()).filter(x=>x.length>1);
+    const type=ls.find(x=>TYPE.test(x))||'';const room=(ls.find(x=>x!==type&&/ауд|корп|онлайн|дистан/i.test(x))||ls.find(x=>x!==type&&ROOM.test(x)&&x.length<25)||'');
+    const teacher=(ls.join(' ').match(TEACH)||[''])[0];
+    let title=ls.find(x=>x!==type&&x!==room&&!TEACH.test(x)&&/[а-яёa-z]{3}/i.test(x)&&!/пара$/i.test(x))||'';
+    title=title.replace(/^[^\wа-яё]+|[^\wа-яё.]+$/gi,'').replace(TYPE,'').trim();
+    if(title)out.push({title:title.slice(0,100),start:cur.start,end:cur.end,day:cur.day||fallbackDay,date:cur.date,room:room.replace(/^аудитория:?\s*/i,'').slice(0,50),teacher:teacher.slice(0,60),type:/лекци/i.test(type)?'lec':/лаборат/i.test(type)?'lab':/практ|семинар/i.test(type)?'sem':'other'});cur=null};
+  for(let l of lines){
+    const w=WDR.findIndex(r=>r.test(l));
+    if(w>=0&&!/\d{1,2}[:.]\d{2}\s*[-–]/.test(l)){close();day=w+1;const dm=l.match(/(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?/);if(dm){let y=dm[3]?+dm[3]:year;if(y<100)y+=2000;date=y+'-'+p2(dm[2])+'-'+p2(dm[1])}else date=null;continue}
+    const dmOnly=l.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);if(dmOnly){close();date=dmOnly[3]+'-'+p2(dmOnly[2])+'-'+p2(dmOnly[1]);continue}
+    let m=l.match(/(\d{1,2})[:.](\d{2})\s*[-–—]\s*(\d{1,2})[:.](\d{2})/),start,end,rest;
+    if(m&&+m[1]<24&&+m[3]<24){start=p2(m[1])+':'+m[2];end=p2(m[3])+':'+m[4];rest=(l.slice(0,m.index)+' '+l.slice(m.index+m[0].length)).replace(/\d\s*пара/i,'').trim()}
+    else{const pn=l.match(/^(\d)\s*пара(?![а-яё])/i);if(pn&&PT[+pn[1]]){[start,end]=PT[+pn[1]];rest=l.slice(pn[0].length).replace(/^\s*\d{1,2}[:.]\d{2}.*?\d{1,2}[:.]\d{2}/,'').trim()}}
+    if(start){if(cur&&!cur.lines.length&&cur.start===start){}else{close();cur={start,end,day,date,lines:[]}}if(rest)cur.lines.push(rest);continue}
+    if(cur&&cur.lines.length<7)cur.lines.push(l);
+  }
+  close();return out;
+}
+
+function ocrGeoText(data){
+  const lines=(data&&data.lines)||[];if(!lines.length)return null;
+  const TR=/(\d{1,2})[:.](\d{2})\s*[-–—]\s*(\d{1,2})[:.](\d{2})/;
+  const WD=/^(понедельник|вторник|среда|четверг|пятница|суббота|воскресенье)/i;
+  const cy=b=>(b.y0+b.y1)/2;
+  const heads=[],anchors=[];
+  for(const l of lines){const t=(l.text||'').trim();if(WD.test(t))heads.push({y:cy(l.bbox),t});else{const m=t.match(TR);if(m){const ws=(l.words||[]).filter(w=>/\d{1,2}[:.]\d{2}/.test(w.text));const x1=ws.length?Math.max(...ws.map(w=>w.bbox.x1)):l.bbox.x0;anchors.push({y:cy(l.bbox),x1,time:m[0],frags:[]})}}}
+  if(anchors.length<1)return null;
+  const xs=anchors.map(a=>a.x1).sort((a,b)=>a-b),split=xs[Math.floor(xs.length/2)]+4;
+  const sec=y=>{let i=-1;heads.forEach((h,k)=>{if(h.y<y)i=k});return i};
+  anchors.forEach(a=>a.s=sec(a.y));
+  for(const l of lines){const t=(l.text||'').trim();if(WD.test(t))continue;
+    const ws=(l.words||[]).filter(w=>w.bbox.x0>=split-2&&(w.text||'').trim());if(!ws.length)continue;
+    const frag=ws.map(w=>w.text).join(' ').trim();const y=cy(l.bbox),s=sec(y);
+    let best=null,bd=1e9;for(const a of anchors){if(a.s!==s)continue;const d=Math.abs(a.y-y);if(d<bd){bd=d;best=a}}
+    if(best)best.frags.push({y,frag})}
+  let out='';const bySec={};anchors.forEach(a=>{(bySec[a.s]=bySec[a.s]||[]).push(a)});
+  for(const k of Object.keys(bySec).map(Number).sort((a,b)=>a-b)){if(k>=0)out+=heads[k].t+'\n';for(const a of bySec[k].sort((x,y)=>x.y-y.y)){out+=a.time+'\n'+a.frags.sort((x,y)=>x.y-y.y).map(f=>f.frag).join('\n')+'\n'}}
+  return out;
+}
+function ocrBest(data,fb,year){
+  const score=r=>r.filter(c=>!/ауд|корп|^\d/i.test(c.title)).length;
+  const a=ocrParse(data.text||'',fb,year);const g=ocrGeoText(data);const b=g?ocrParse(g,fb,year):[];
+  return score(b)>=score(a)&&b.length?b:a;
+}
+
+
+
 function schedCard(){
   const keys=Object.keys(PH).sort().reverse();
   const lbl=k=>{const d=parse(k.slice(2));if(k[0]==='w'){const e=new Date(d);e.setDate(e.getDate()+6);return 'неделя '+d.getDate()+'–'+fmtD(e)}return fmtD(d)};
   return `<section class="card"><div class="card-h"><h2>Фото расписания</h2></div>
   <p class="note">Прикрепи фото или скрин расписания к дню или к неделе. В эти дни оно будет на экране «Сегодня» и в календаре.</p>
   <div class="two"><label class="sub" style="display:grid;gap:5px">Дата<input type="date" id="sp-date" value="${ymd(new Date())}"></label><label class="sub" style="display:grid;gap:5px">На сколько<select id="sp-scope"><option value="w">Вся неделя</option><option value="d">Один день</option></select></label></div>
-  <div class="actions" style="justify-content:flex-start;margin-top:10px"><button class="btn sm" id="sp-add">Выбрать фото</button></div>
+  <div class="actions" style="justify-content:flex-start;margin-top:10px"><button class="btn sm" id="sp-add">Прикрепить фото</button></div>
   ${keys.length?`<div class="phl">${keys.map(k=>`<div class="ph">${PH[k].startsWith('data:image/')?`<img src="${esc(PH[k])}" alt="${esc(lbl(k))}" data-zoom="1">`:''}<button class="x" data-sprm="${esc(k)}" aria-label="Удалить фото">×</button><div class="lb">${esc(lbl(k))}</div></div>`).join('')}</div>`:''}</section>`;
 }
 function vToday(){
@@ -414,8 +494,8 @@ function reaCard(){
 }
 function vStudy(){
   const d=new Date();
-  const wdOf0=i=>{const x=today0();x.setDate(x.getDate()+(i-dow(x)+7)%7);return x};const btns=DAYS.map((n,i)=>{const cnt=S.classes.filter(c=>c.day===i+1).length+reaOn(wdOf0(i+1)).length;return `<button aria-pressed="${clsDay===i+1}" data-cday="${i+1}">${n}<small>${cnt||'·'}</small></button>`}).join('');
-  const wdOf=i=>{const x=today0();x.setDate(x.getDate()+(i-dow(x)+7)%7);return x};const wd=wdOf(clsDay);const list=[...S.classes.filter(c=>c.day===clsDay),...reaOn(wd)].sort((a,b)=>mins(a.start)-mins(b.start));
+  const wdOf0=i=>{const x=today0();x.setDate(x.getDate()+(i-dow(x)+7)%7);return x};const btns=DAYS.map((n,i)=>{const cnt=S.classes.filter(c=>c.date?c.date===ymd(wdOf0(i+1)):c.day===i+1).length+reaOn(wdOf0(i+1)).length;return `<button aria-pressed="${clsDay===i+1}" data-cday="${i+1}">${n}<small>${cnt||'·'}</small></button>`}).join('');
+  const wdOf=i=>{const x=today0();x.setDate(x.getDate()+(i-dow(x)+7)%7);return x};const wd=wdOf(clsDay);const list=[...S.classes.filter(c=>c.date?c.date===ymd(wd):c.day===clsDay),...reaOn(wd)].sort((a,b)=>mins(a.start)-mins(b.start));
   const hw=S.homework.filter(h=>!h.done).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
   const hwDone=S.homework.filter(h=>h.done).length;
   const subs=subjects();
@@ -425,6 +505,7 @@ function vStudy(){
   <div class="wkday">${btns}</div>
   <div class="sub" style="margin:-4px 0 8px">${esc(fmtD(wd))}</div>${L(list,c=>classItem(c),'В этот день пар нет.')}
   <div class="actions" style="margin-top:12px"><button class="btn sm" data-new="classes">+ Пара</button>${S.classes.length?'<button class="btn ghost sm" id="clr">Очистить расписание</button>':''}</div></section>
+  ${ocrCard()}
   ${schedCard()}
   <section class="card hide"><div class="card-h"><h2>Загрузить расписание</h2></div>
   <p class="note">Сфотографируй или сделай скриншот расписания, и я сама разберу пары по дням. Можно и просто вставить текст.</p>
@@ -511,7 +592,7 @@ function openSheet(kind,id,preDate,preset){
   if(kind==='appts')f=`<label>Что<select name="cat">${Object.entries(APPT).map(([k,t])=>`<option value="${k}"${(v.cat||'nails')===k?' selected':''}>${t}</option>`).join('')}</select></label><label>Название (необязательно)<input name="title" value="${esc(v.title)}" placeholder="Например: маникюр у Кати"></label><div class="two"><label>Дата<input type="date" name="date" required value="${esc(v.date||date)}"></label><label>Время<input type="time" name="time" value="${esc(v.time)}"></label></div><div class="two"><label>Где<input name="place" value="${esc(v.place)}"></label><label>Длится, мин<input type="number" name="dur" min="10" step="5" inputmode="numeric" value="${esc(v.dur||'')}" placeholder="60"></label></div>${remSel(v.remind??(id?'':'60'))}<label>Заметка<textarea name="note">${esc(v.note)}</textarea></label>`;
   if(kind==='homework')f=`<label>Задание<input name="title" required value="${esc(v.title)}"></label><div class="two"><label>Предмет<input name="subject" list="subj-l" value="${esc(v.subject)}"></label><label>Сдать до<input type="date" name="due" value="${esc(v.due??(id?'':date))}"></label></div><label>Заметка<textarea name="note">${esc(v.note)}</textarea></label>${subjList}`;
   if(kind==='grades')f=`<div class="two"><label>Предмет<input name="subject" required list="subj-l" value="${esc(v.subject)}"></label><label>Оценка<input name="value" required value="${esc(v.value)}" placeholder="5, зачёт, 87"></label></div><div class="two"><label>Дата<input type="date" name="date" value="${esc(v.date||date)}"></label><label>За что<input name="note" value="${esc(v.note)}" placeholder="контрольная"></label></div>${subjList}`;
-  if(kind==='classes')f=`<label>Предмет<input name="title" required list="subj-l" value="${esc(v.title)}"></label><div class="two"><label>День<select name="day">${DAYSF.map((n,i)=>`<option value="${i+1}"${(v.day||clsDay)===i+1?' selected':''}>${n}</option>`).join('')}</select></label><label>Тип<select name="type">${Object.entries(TYPES).map(([k,t])=>`<option value="${k}"${(v.type||'lec')===k?' selected':''}>${t}</option>`).join('')}</select></label></div><div class="two"><label>Начало<input type="time" name="start" required value="${esc(v.start||'09:00')}"></label><label>Конец<input type="time" name="end" required value="${esc(v.end||'10:30')}"></label></div><div class="two"><label>Аудитория<input name="room" value="${esc(v.room)}"></label><label>Преподаватель<input name="teacher" value="${esc(v.teacher)}"></label></div><label>Недели<select name="weeks">${[['all','Каждую неделю'],['odd','Только нечётные'],['even','Только чётные']].map(([k,t])=>`<option value="${k}"${(v.weeks||'all')===k?' selected':''}>${t}</option>`).join('')}</select></label>${subjList}`;
+  if(kind==='classes')f=`<label>Предмет<input name="title" required list="subj-l" value="${esc(v.title)}"></label><div class="two"><label>День<select name="day">${DAYSF.map((n,i)=>`<option value="${i+1}"${(v.day||clsDay)===i+1?' selected':''}>${n}</option>`).join('')}</select></label><label>Тип<select name="type">${Object.entries(TYPES).map(([k,t])=>`<option value="${k}"${(v.type||'lec')===k?' selected':''}>${t}</option>`).join('')}</select></label></div><div class="two"><label>Начало<input type="time" name="start" required value="${esc(v.start||'09:00')}"></label><label>Конец<input type="time" name="end" required value="${esc(v.end||'10:30')}"></label></div><div class="two"><label>Аудитория<input name="room" value="${esc(v.room)}"></label><label>Преподаватель<input name="teacher" value="${esc(v.teacher)}"></label></div><label>Недели<select name="weeks">${[['all','Каждую неделю'],['odd','Только нечётные'],['even','Только чётные']].map(([k,t])=>`<option value="${k}"${(v.weeks||'all')===k?' selected':''}>${t}</option>`).join('')}</select></label><label>Только один раз, дата (необязательно)<input type="date" name="date" value="${esc(v.date||'')}"></label>${subjList}`;
   if(kind==='dates')f=`<label>Чей / что<input name="title" required value="${esc(v.title)}" placeholder="Например: мама"></label><label>Тип<select name="kind">${Object.entries(DKIND).map(([k,t])=>`<option value="${k}"${(v.kind||'bday')===k?' selected':''}>${t}</option>`).join('')}</select></label><label>Дата (укажи год рождения, чтобы видеть возраст)<input type="date" name="date" required value="${esc(v.date||date)}"></label><label>Заметка, идеи подарка<textarea name="note">${esc(v.note)}</textarea></label>`;
   $('#sheet').innerHTML=`<div class="card-h"><h2>${id?'Изменить':'Добавить'}</h2><button class="x" id="sh-x" aria-label="Закрыть">×</button></div>
   ${id?'':`<div class="seg">${Object.entries(KINDS).map(([k,t])=>`<button type="button" aria-pressed="${k===kind}" data-kind="${k}">${t}</button>`).join('')}</div>`}
@@ -563,6 +644,11 @@ document.addEventListener('click',e=>{
   if(d.col){const[k,c]=d.col.split(':');S.settings.colors=Object.assign({},S.settings.colors,{[k]:c});return save()}
   if(b.id==='mood-add')return $('#mood-file').click();
   if(b.id==='sp-add')return $('#sched-file').click();
+  if(b.id==='ocr-btn')return $('#ocr-file').click();
+  if(d.ocrm!=null){ocrPreview.splice(+d.ocrm,1);if(!ocrPreview.length)ocrPreview=null;return render()}
+  if(d.ocrs){ocrScope=d.ocrs;return render()}
+  if(b.id==='ocr-no'){ocrPreview=null;return render()}
+  if(b.id==='ocr-add'){const old=S.classes.slice();const add=ocrPreview.map(c=>({id:uid(),title:c.title,day:c.date?dow(parse(c.date)):c.day,start:c.start,end:c.end,room:c.room,teacher:c.teacher,type:c.type,weeks:'all',date:ocrScope==='dates'&&c.date?c.date:''}));S.classes.push(...add);ocrPreview=null;save();toastUndo('Добавлено пар: '+add.length,()=>{S.classes=old});return}
   if(d.sprm){const k=d.sprm,old=PH[k];delete PH[k];savePH();render();toastUndo('Фото удалено',()=>{PH[k]=old;savePH()});return}
   if(d.mrm!=null){const k=mkey(),md=getMood(k),i=+d.mrm,[p]=md.photos.splice(i,1);saveMood(k);render();toastUndo('Фото убрано',()=>{md.photos.splice(i,0,p);saveMood(k)});return}
   if(b.id==='sh-x')return closeSheet();
@@ -581,6 +667,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('click',e=>{const im=e.target.closest('img[data-zoom]');if(!im)return;$('#zoom-img').src=im.src;$('#zoom').classList.remove('hide')});
 $('#zoom').addEventListener('click',()=>{$('#zoom').classList.add('hide');$('#zoom-img').removeAttribute('src')});
+$('#ocr-file').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)ocrRun(f)});
 $('#sched-file').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const ds=$('#sp-date')?.value||ymd(new Date()),sc=$('#sp-scope')?.value||'w';
   try{const url=await shrink(f,1400,.8);const k=sc==='w'?'w:'+ymd(monday(parse(ds))):'d:'+ds;const cut='w:'+ymd(monday(new Date(Date.now()-35*864e5)));for(const x of Object.keys(PH))if(x.slice(2)<cut.slice(2))delete PH[x];
     const old=PH[k];PH[k]=url;if(!savePH()){if(old)PH[k]=old;else delete PH[k];return}render();toast('Фото прикреплено')}catch(err){toast('Не получилось открыть фото')}});
@@ -603,6 +690,7 @@ document.addEventListener('submit',e=>{
     const o=Object.fromEntries(new FormData(e.target).entries());
     for(const k in o)if(typeof o[k]==='string')o[k]=o[k].trim();
     if(o.day)o.day=+o.day;
+    if(edit.kind==='classes'&&o.date)o.day=dow(parse(o.date));
     if(edit.kind==='classes'&&mins(o.end)<=mins(o.start))return toast('Конец пары должен быть позже начала');
     const{kind,id}=edit;
     if(id)Object.assign(S[kind].find(x=>x.id===id),o);
