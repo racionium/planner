@@ -207,11 +207,16 @@ try{const l=JSON.parse(localStorage.getItem('planner-v1')||'null');if(l&&l.class
 
 let docRef=null,uidv=null,db=null,writing=false,pending=false,saveT=null;
 const syncEl=$('#sync');
+const SB_URL='https://nfbaaxkxrymgifiteghb.supabase.co',SB_KEY='sb_publishable_jfXS7HlgQKdbAeJT9tHqxw_YlX8tYQk',SB_ON=SB_URL.startsWith('https://');
+let syncCode=null;try{syncCode=localStorage.getItem('planner-sync-code')}catch(e){}
+let syncAt=0,syncErr='',syncBusy=false;const cq={},cqT={};
+
 function save(){
   S.updatedAt=Date.now();
   try{localStorage.setItem('planner-v1',JSON.stringify(S))}catch(e){}
   applyLook();render();
   if(docRef){clearTimeout(saveT);saveT=setTimeout(flush,600)}
+  cloudQueue('s');
 }
 async function flush(){
   if(!docRef)return;
@@ -317,7 +322,7 @@ function burst(x,y){if(reduce)return;const cols=['#7a2228','#c4788a','#e9c46a','
 
 /* ---------- views ---------- */
 let PH={};try{PH=JSON.parse(localStorage.getItem('planner-sched-photos')||'{}')||{}}catch(e){}
-function savePH(){try{localStorage.setItem('planner-sched-photos',JSON.stringify(PH));return true}catch(e){toast('Память телефона для фото заполнена, удали старые фото',6000);return false}}
+function savePH(){try{localStorage.setItem('planner-sched-photos',JSON.stringify(PH));localStorage.setItem('planner-sched-photos-u',String(Date.now()));cloudQueue('ph');return true}catch(e){toast('Память телефона для фото заполнена, удали старые фото',6000);return false}}
 function photoFor(d){return PH['d:'+ymd(d)]||PH['w:'+ymd(monday(d))]||null}
 const phImg=(src,alt)=>src&&src.startsWith('data:image/')?`<img class="schedimg" src="${esc(src)}" alt="${esc(alt)}" data-zoom="1">`:'';
 function schedCard(){
@@ -370,11 +375,12 @@ const moodW={};
 async function saveMood(k){
   M[k].updatedAt=Date.now();
   try{localStorage.setItem('planner-mood-'+k,JSON.stringify(M[k]))}catch(e){}
+  cloudQueue('m');
   if(!docRef)return;if(moodW[k]){moodW[k]=2;return}moodW[k]=1;
   try{await db.doc('data/users/'+uidv+'/mood-'+k).set(JSON.parse(JSON.stringify(M[k])))}catch(e){}
   const again=moodW[k]===2;moodW[k]=0;if(again)saveMood(k);
 }
-function shrink(file,m=520,q=.72){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),img=new Image();img.onload=()=>{sc=Math.min(1,m/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',q))};img.onerror=()=>{URL.revokeObjectURL(u);rej()};img.src=u})}
+function shrink(file,m=520,q=.72){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),img=new Image();img.onload=()=>{const sc=Math.min(1,m/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',q))};img.onerror=()=>{URL.revokeObjectURL(u);rej()};img.src=u})}
 
 function vCalendar(){
   const y=calMonth.getFullYear(),m=calMonth.getMonth(),first=new Date(y,m,1),nd=new Date(y,m+1,0).getDate(),off=dow(first)-1,ts=ymd(new Date());
@@ -445,6 +451,7 @@ function vImportant(){
    ${Object.entries(CATS).map(([k,t])=>`<div class="setrow"><span>${t}</span><div class="sw">${SWATCH.map(c=>`<button style="background:${c}" aria-pressed="${(cs[k]||DEFC[k])===c}" data-col="${k}:${c}" aria-label="${t}: цвет"></button>`).join('')}</div></div>`).join('')}</section>
   <section class="card"><div class="card-h"><h2>На экран «Домой»</h2></div>
    <p class="note">На iPhone: открой сайт в Safari, нажми «Поделиться» и выбери «На экран „Домой“». На Android в Chrome: меню ⋮ → «Установить приложение». Планер откроется как обычное приложение, даже без интернета.</p></section>
+  ${syncCard()}
   <section class="card"><div class="card-h"><h2>Копия данных</h2></div><p class="note">Все записи хранятся только на этом телефоне. Время от времени копируй их текстом в заметки, чтобы не потерять. Сюда же можно вставить код расписания от Claude, и пары добавятся.</p><div class="actions" style="justify-content:flex-start"><button class="btn ghost sm" id="exp">Скопировать</button><button class="btn ghost sm" id="imp">Вставить копию</button></div><textarea id="imp-in" class="hide" style="margin-top:10px" placeholder="Вставь сюда скопированный текст"></textarea></section>`;
 }
 
@@ -628,7 +635,58 @@ async function parseSchedule(text,file){
 applyLook();
 go(location.hash.slice(1)||'today');
 checkRem();
-syncEl.textContent='Все данные хранятся на этом телефоне';
+/* ---------- cloud sync by secret code (Supabase) ---------- */
+async function rpc(fn,body){const r=await fetch(SB_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:{'apikey':SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw new Error('sync '+r.status);const t=await r.text();return t?JSON.parse(t):null}
+const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}};
+function packPart(part){
+  if(part==='s')return S;
+  if(part==='ph')return {u:+(localStorage.getItem('planner-sched-photos-u')||0),PH};
+  const o={u:0,m:{}};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('planner-mood-')){const v=lsGet(k);if(v){o.m[k.slice(13)]=v;o.u=Math.max(o.u,v.updatedAt||0)}}}return o;
+}
+const partU=(part,o)=>part==='s'?(o&&o.updatedAt)||0:(o&&o.u)||0;
+function applyPart(part,o){
+  if(part==='s'){S=fix(o);try{localStorage.setItem('planner-v1',JSON.stringify(S))}catch(e){}applyLook()}
+  else if(part==='ph'){PH=o.PH||{};try{localStorage.setItem('planner-sched-photos',JSON.stringify(PH));localStorage.setItem('planner-sched-photos-u',String(o.u||0))}catch(e){}}
+  else{for(const k in (o.m||{})){M[k]=o.m[k];try{localStorage.setItem('planner-mood-'+k,JSON.stringify(o.m[k]))}catch(e){}}}
+}
+function cloudQueue(part){if(!SB_ON||!syncCode)return;clearTimeout(cqT[part]);cqT[part]=setTimeout(()=>cloudPush(part),1500)}
+async function cloudPush(part){if(!syncCode)return;if(cq[part]){cq[part]=2;return}cq[part]=1;
+  try{await rpc('planner_put',{p_code:syncCode+(part==='s'?'':':'+part),p_data:packPart(part)});syncAt=Date.now();syncErr='';syncEl.textContent='Синхронизировано'}catch(e){syncErr='Не удалось синхронизировать, попробую позже';syncEl.textContent=syncErr}
+  const again=cq[part]===2;cq[part]=0;if(again)cloudPush(part)}
+async function cloudPull(replace){
+  if(!SB_ON||!syncCode||syncBusy)return;syncBusy=true;let changed=false;
+  try{for(const part of ['s','ph','m']){const r=await rpc('planner_get',{p_code:syncCode+(part==='s'?'':':'+part)});const loc=packPart(part);
+      if(r&&(replace||partU(part,r)>partU(part,loc))){applyPart(part,r);changed=true}else if(!replace&&(!r||partU(part,loc)>partU(part,r)))await rpc('planner_put',{p_code:syncCode+(part==='s'?'':':'+part),p_data:loc})}
+    syncAt=Date.now();syncErr='';syncEl.textContent='Синхронизировано'}
+  catch(e){syncErr=navigator.onLine?'Сервер синхронизации не ответил':'Нет интернета, синхронизирую позже';syncEl.textContent=syncErr}
+  syncBusy=false;if(changed||view==='important')render();return changed}
+function newCode(){const a='abcdefghjkmnpqrstuvwxyz23456789',b=new Uint8Array(24);crypto.getRandomValues(b);return [...b].map(x=>a[x%a.length]).join('')}
+const showCode=c=>c.match(/.{1,4}/g).join('-');
+function syncCard(){
+  if(!SB_ON)return '';
+  if(!syncCode)return `<section class="card"><div class="card-h"><h2>Синхронизация</h2></div><p class="note">Чтобы телефон и компьютер видели одно и то же, создай код на одном устройстве и введи его на другом. Код знает только тот, кому ты его дашь.</p>
+   <div class="actions" style="justify-content:flex-start"><button class="btn sm" id="sy-new">Создать код</button><button class="btn ghost sm" id="sy-have">У меня есть код</button></div>
+   <form class="qa hide" id="sy-f" style="margin-top:10px"><input id="sy-in" placeholder="xxxx-xxxx-xxxx-xxxx-xxxx-xxxx" autocapitalize="off" autocomplete="off" aria-label="Код синхронизации"><button class="btn sm">Подключить</button></form>
+   <div class="hint hide" id="sy-warn">Записи на этом устройстве заменятся теми, что сохранены под этим кодом.</div></section>`;
+  return `<section class="card"><div class="card-h"><h2>Синхронизация</h2><span class="pill">включена</span></div>
+   <p class="note">Твой код. Введи его на другом устройстве, и там появятся те же записи. Никому его не показывай.</p>
+   <div class="item" style="font-weight:700;letter-spacing:.04em;justify-content:center;font-variant-numeric:tabular-nums">${esc(showCode(syncCode))}</div>
+   <div class="hint">${syncErr?esc(syncErr):syncAt?'Синхронизировано в '+hm(new Date(syncAt).getHours()*60+new Date(syncAt).getMinutes()):'Синхронизирую…'}</div>
+   <div class="actions" style="justify-content:flex-start;margin-top:8px"><button class="btn ghost sm" id="sy-copy">Скопировать код</button><button class="btn ghost sm" id="sy-now">Обновить сейчас</button><button class="danger" id="sy-off">Отключить</button></div></section>`;
+}
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.id==='sy-new'){syncCode=newCode();try{localStorage.setItem('planner-sync-code',syncCode)}catch(err){}render();await cloudPull(false);toast('Код создан. Введи его на втором устройстве')}
+  else if(b.id==='sy-have'){$('#sy-f').classList.remove('hide');$('#sy-warn').classList.remove('hide');$('#sy-in').focus()}
+  else if(b.id==='sy-copy'){try{await navigator.clipboard.writeText(showCode(syncCode));toast('Код скопирован')}catch(err){toast('Выдели код и скопируй вручную')}}
+  else if(b.id==='sy-now'){await cloudPull(false);toast(syncErr||'Готово')}
+  else if(b.id==='sy-off'){if(b.dataset.sure){syncCode=null;try{localStorage.removeItem('planner-sync-code')}catch(err){}render();toast('Синхронизация отключена на этом устройстве')}else{b.dataset.sure=1;b.textContent='Точно отключить?'}}
+});
+document.addEventListener('submit',async e=>{if(e.target.id!=='sy-f')return;e.preventDefault();const c=$('#sy-in').value.toLowerCase().replace(/[^a-z0-9]/g,'');if(c.length<20)return toast('Код слишком короткий, проверь его');
+  try{const r=await rpc('planner_get',{p_code:c});if(!r)return toast('Под этим кодом ничего нет. Проверь код')}catch(err){return toast('Сервер синхронизации не ответил')}
+  syncCode=c;try{localStorage.setItem('planner-sync-code',c)}catch(err){}await cloudPull(true);render();toast('Подключено! Записи синхронизированы')});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')cloudPull(false)});
+syncEl.textContent=SB_ON&&syncCode?'Синхронизирую…':'Все данные хранятся на этом телефоне';
+if(SB_ON&&syncCode)cloudPull(false);
 const REA_T=[null,['08:30','10:00'],['10:10','11:40'],['11:50','13:20'],['14:00','15:30'],['15:40','17:10'],['17:20','18:50'],['18:55','20:25'],['20:30','22:00']];
 function reaLines(el){const h=el.innerHTML.replace(/<br\s*\/?>/gi,'\n').replace(/<\/(div|p|li|h\d|strong|i|span|a)>/gi,'$&\n');const t=new DOMParser().parseFromString(h,'text/html').body.textContent;return t.split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean)}
 function reaParse(html){
