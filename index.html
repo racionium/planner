@@ -142,6 +142,13 @@ textarea{min-height:80px;resize:vertical}
 .wkday button small{display:block;font-size:10px;font-weight:500;opacity:.7}
 .hide{display:none!important}
 .sync{font-size:12px;color:var(--mute);text-align:center;margin-top:8px}
+.schedimg{display:block;width:100%;border-radius:16px;border:1px solid var(--line);cursor:zoom-in}
+.zoom{position:fixed;inset:0;background:rgba(10,4,4,.92);z-index:80;overflow:auto;-webkit-overflow-scrolling:touch;padding:calc(env(safe-area-inset-top) + 12px) 8px}
+.zoom img{width:100%;max-width:1200px;display:block;margin:0 auto}
+.phl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.phl .ph{position:relative}.phl img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:12px;display:block}
+.phl .lb{font-size:12px;color:var(--mute);margin-top:3px}
+.phl .x{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.5);color:#fff;width:30px;height:30px;font-size:16px}
 .spark{position:fixed;width:8px;height:8px;border-radius:2px;pointer-events:none;z-index:70}
 </style>
 </head>
@@ -166,6 +173,8 @@ textarea{min-height:80px;resize:vertical}
 <div class="toast" id="toast" role="status"></div>
 <input type="file" id="photo" accept="image/*" class="hide">
 <input type="file" id="mood-file" accept="image/*" multiple class="hide">
+<input type="file" id="sched-file" accept="image/*" class="hide">
+<div class="zoom hide" id="zoom" role="dialog" aria-label="Фото расписания"><img id="zoom-img" alt="Фото расписания"></div>
 
 <script>
 {
@@ -307,6 +316,19 @@ function burst(x,y){if(reduce)return;const cols=['#7a2228','#c4788a','#e9c46a','
     const a=Math.random()*Math.PI*2,r=50+Math.random()*90;s.animate([{transform:'translate(0,0) rotate(0)',opacity:1},{transform:`translate(${Math.cos(a)*r}px,${Math.sin(a)*r+60}px) rotate(${Math.random()*540}deg)`,opacity:0}],{duration:900+Math.random()*400,easing:'cubic-bezier(.2,.7,.3,1)'}).onfinish=()=>s.remove()}}
 
 /* ---------- views ---------- */
+let PH={};try{PH=JSON.parse(localStorage.getItem('planner-sched-photos')||'{}')||{}}catch(e){}
+function savePH(){try{localStorage.setItem('planner-sched-photos',JSON.stringify(PH));return true}catch(e){toast('Память телефона для фото заполнена, удали старые фото',6000);return false}}
+function photoFor(d){return PH['d:'+ymd(d)]||PH['w:'+ymd(monday(d))]||null}
+const phImg=(src,alt)=>src&&src.startsWith('data:image/')?`<img class="schedimg" src="${esc(src)}" alt="${esc(alt)}" data-zoom="1">`:'';
+function schedCard(){
+  const keys=Object.keys(PH).sort().reverse();
+  const lbl=k=>{const d=parse(k.slice(2));if(k[0]==='w'){const e=new Date(d);e.setDate(e.getDate()+6);return 'неделя '+d.getDate()+'–'+fmtD(e)}return fmtD(d)};
+  return `<section class="card"><div class="card-h"><h2>Фото расписания</h2></div>
+  <p class="note">Прикрепи фото или скрин расписания к дню или к неделе. В эти дни оно будет на экране «Сегодня» и в календаре.</p>
+  <div class="two"><label class="sub" style="display:grid;gap:5px">Дата<input type="date" id="sp-date" value="${ymd(new Date())}"></label><label class="sub" style="display:grid;gap:5px">На сколько<select id="sp-scope"><option value="w">Вся неделя</option><option value="d">Один день</option></select></label></div>
+  <div class="actions" style="justify-content:flex-start;margin-top:10px"><button class="btn sm" id="sp-add">Выбрать фото</button></div>
+  ${keys.length?`<div class="phl">${keys.map(k=>`<div class="ph">${PH[k].startsWith('data:image/')?`<img src="${esc(PH[k])}" alt="${esc(lbl(k))}" data-zoom="1">`:''}<button class="x" data-sprm="${esc(k)}" aria-label="Удалить фото">×</button><div class="lb">${esc(lbl(k))}</div></div>`).join('')}</div>`:''}</section>`;
+}
 function vToday(){
   const now=new Date(),t0=today0(),s=ymd(now),nowM=now.getHours()*60+now.getMinutes();
   const cl=classesOn(now),ap=apptsOn(s);
@@ -324,6 +346,7 @@ function vToday(){
   const upAp=S.appts.filter(a=>a.date>s).sort((a,b)=>a.date.localeCompare(b.date)||(a.time||'').localeCompare(b.time||'')).slice(0,3);
   const hw=S.homework.filter(h=>!h.done&&h.due&&daysTo(h.due)<=3).sort((a,b)=>a.due.localeCompare(b.due));
   return `<section class="card hero">${hero}<div class="row"><span class="pill">${isOdd(now)?'Нечётная':'Чётная'} неделя</span><span class="pill">${cl.length} ${plural(cl.length,'пара','пары','пар')}</span><span class="pill">${pct}% задач</span></div></section>
+  ${photoFor(now)?`<section class="card"><div class="card-h"><h2>Расписание на сегодня</h2><span class="sub">нажми, чтобы увеличить</span></div>${phImg(photoFor(now),'Расписание на сегодня')}</section>`:''}
   ${pomoCard()}
   <section class="card"><form class="qa" id="qa"><input id="qa-in" placeholder="ногти в пятницу в 15:00" aria-label="Быстро добавить" autocomplete="off"><button class="round" aria-label="Добавить">+</button></form>
    <div class="hint">Пиши как в заметке: «завтра в 18 позвонить маме», «дз матан до 5.12», «др Лизы 14 марта». Я сама разложу по местам.</div></section>
@@ -351,7 +374,7 @@ async function saveMood(k){
   try{await db.doc('data/users/'+uidv+'/mood-'+k).set(JSON.parse(JSON.stringify(M[k])))}catch(e){}
   const again=moodW[k]===2;moodW[k]=0;if(again)saveMood(k);
 }
-function shrink(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),img=new Image();img.onload=()=>{const m=520,sc=Math.min(1,m/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.72))};img.onerror=()=>{URL.revokeObjectURL(u);rej()};img.src=u})}
+function shrink(file,m=520,q=.72){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),img=new Image();img.onload=()=>{sc=Math.min(1,m/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',q))};img.onerror=()=>{URL.revokeObjectURL(u);rej()};img.src=u})}
 
 function vCalendar(){
   const y=calMonth.getFullYear(),m=calMonth.getMonth(),first=new Date(y,m,1),nd=new Date(y,m+1,0).getDate(),off=dow(first)-1,ts=ymd(new Date());
@@ -367,6 +390,7 @@ function vCalendar(){
   <div class="legend">${Object.entries(CATS).map(([k,t])=>`<span><i class="dot" style="background:var(--c-${k})"></i>${t}</span>`).join('')}</div></section>
   <section class="card"><div class="card-h"><h2>${esc(fmtD(sd))}<span class="sub" style="font-family:Manrope;font-size:14px"> · ${DAYSF[dow(sd)-1]}</span></h2><button class="btn sm" data-addon="${calSel}">+ на этот день</button></div>
   ${dt.length+cl.length+ap.length+tk.length+hw.length?`<div class="list">${dt.map(x=>dateItem(x,sd)).join('')}${ap.map(a=>apptItem(a)).join('')}${cl.map(c=>classItem(c)).join('')}${tk.map(t=>taskItem(t,true)).join('')}${hw.map(hwItem).join('')}</div>`:'<div class="empty">На этот день ничего нет.</div>'}</section>
+  ${photoFor(sd)?`<section class="card"><div class="card-h"><h2>Фото расписания</h2></div>${phImg(photoFor(sd),"Расписание")}</section>`:''}
   <div class="stats"><div class="card"><div class="sub">Записей в месяце</div><div class="big">${nAp}</div></div><div class="card"><div class="sub">Задач сделано</div><div class="big">${nTk}</div></div></div>
   <section class="card"><div class="card-h"><h2>Мудборд месяца</h2><span class="sub">${md.photos.length}/9 фото</span></div>
   <div class="mood">${md.photos.map((p,i)=>`<div class="ph"><img src="${p.startsWith('data:image/')?esc(p):''}" alt="Фото ${i+1}"><button class="x" data-mrm="${i}" aria-label="Убрать фото">×</button></div>`).join('')}${md.photos.length<9?'<button class="addp" id="mood-add">+ фото</button>':''}</div>
@@ -395,7 +419,7 @@ function vStudy(){
   <div class="wkday">${btns}</div>
   <div class="sub" style="margin:-4px 0 8px">${esc(fmtD(wd))}</div>${L(list,c=>classItem(c),'В этот день пар нет.')}
   <div class="actions" style="margin-top:12px"><button class="btn sm" data-new="classes">+ Пара</button>${S.classes.length?'<button class="btn ghost sm" id="clr">Очистить расписание</button>':''}</div></section>
-  ${reaCard()}
+  ${schedCard()}
   <section class="card hide"><div class="card-h"><h2>Загрузить расписание</h2></div>
   <p class="note">Сфотографируй или сделай скриншот расписания, и я сама разберу пары по дням. Можно и просто вставить текст.</p>
   ${photoPreview?`<div class="list" style="margin-bottom:10px">${photoPreview.map(c=>`<div class="item"><div class="tm">${esc(c.start)}<small>${esc(c.end)}</small></div><div class="bd"><div class="ti">${esc(c.title)}</div><div class="mt">${DAYS[c.day-1]}${c.room?' · '+esc(c.room):''}${c.weeks!=='all'?' · '+(c.weeks==='odd'?'нечёт':'чёт'):''}</div></div></div>`).join('')}</div><div class="actions"><button class="btn sm" id="pv-add">Добавить ${photoPreview.length}</button><button class="btn ghost sm" id="pv-rep">Заменить всё</button><button class="danger" id="pv-no">Отмена</button></div>`:
@@ -421,7 +445,7 @@ function vImportant(){
    ${Object.entries(CATS).map(([k,t])=>`<div class="setrow"><span>${t}</span><div class="sw">${SWATCH.map(c=>`<button style="background:${c}" aria-pressed="${(cs[k]||DEFC[k])===c}" data-col="${k}:${c}" aria-label="${t}: цвет"></button>`).join('')}</div></div>`).join('')}</section>
   <section class="card"><div class="card-h"><h2>На экран «Домой»</h2></div>
    <p class="note">На iPhone: открой сайт в Safari, нажми «Поделиться» и выбери «На экран „Домой“». На Android в Chrome: меню ⋮ → «Установить приложение». Планер откроется как обычное приложение, даже без интернета.</p></section>
-  <section class="card"><div class="card-h"><h2>Копия данных</h2></div><p class="note">Все записи хранятся только на этом телефоне. Время от времени копируй их текстом в заметки, чтобы не потерять и чтобы перенести на другой телефон.</p><div class="actions" style="justify-content:flex-start"><button class="btn ghost sm" id="exp">Скопировать</button><button class="btn ghost sm" id="imp">Вставить копию</button></div><textarea id="imp-in" class="hide" style="margin-top:10px" placeholder="Вставь сюда скопированный текст"></textarea></section>`;
+  <section class="card"><div class="card-h"><h2>Копия данных</h2></div><p class="note">Все записи хранятся только на этом телефоне. Время от времени копируй их текстом в заметки, чтобы не потерять. Сюда же можно вставить код расписания от Claude, и пары добавятся.</p><div class="actions" style="justify-content:flex-start"><button class="btn ghost sm" id="exp">Скопировать</button><button class="btn ghost sm" id="imp">Вставить копию</button></div><textarea id="imp-in" class="hide" style="margin-top:10px" placeholder="Вставь сюда скопированный текст"></textarea></section>`;
 }
 
 const VIEWS={today:['Сегодня',vToday],calendar:['Календарь',vCalendar],study:['Учёба',vStudy],important:['Важное',vImportant]};
@@ -531,6 +555,8 @@ document.addEventListener('click',e=>{
   if(d.themeSet){S.settings.theme=d.themeSet;return save()}
   if(d.col){const[k,c]=d.col.split(':');S.settings.colors=Object.assign({},S.settings.colors,{[k]:c});return save()}
   if(b.id==='mood-add')return $('#mood-file').click();
+  if(b.id==='sp-add')return $('#sched-file').click();
+  if(d.sprm){const k=d.sprm,old=PH[k];delete PH[k];savePH();render();toastUndo('Фото удалено',()=>{PH[k]=old;savePH()});return}
   if(d.mrm!=null){const k=mkey(),md=getMood(k),i=+d.mrm,[p]=md.photos.splice(i,1);saveMood(k);render();toastUndo('Фото убрано',()=>{md.photos.splice(i,0,p);saveMood(k)});return}
   if(b.id==='sh-x')return closeSheet();
   if(b.id==='sh-del'&&edit){const{kind,id}=edit;closeSheet();return rmItem(kind,id)}
@@ -544,10 +570,15 @@ document.addEventListener('click',e=>{
   if(b.id==='rea-dbg'){const txt=reaDebug;try{navigator.clipboard.writeText(txt).then(()=>toast('Скопировано, пришли это Claude'),()=>toast('Не получилось скопировать'))}catch(e){}return}
   if(b.id==='exp'){const txt=JSON.stringify(S),t=$('#imp-in');const show=()=>{t.classList.remove('hide');t.value=txt;t.select();toast('Выдели и скопируй текст')};try{navigator.clipboard.writeText(txt).then(()=>toast('Скопировано'),show)}catch(err){show()}return}
   if(b.id==='imp'){const t=$('#imp-in');if(t.classList.contains('hide')||!t.value.trim()){t.classList.remove('hide');t.value='';t.focus();b.textContent='Загрузить';return}
-    try{const o=JSON.parse(t.value);if(!o||!Array.isArray(o.classes))throw 0;const old=S;S=fix(o);save();toastUndo('Данные загружены',()=>{S=old})}catch(err){toast('Не получилось прочитать текст')}return}
+    try{const o=JSON.parse(t.value);if(!o||!Array.isArray(o.classes))throw 0;const old=S;if(!o.tasks&&!o.appts&&!o.dates){const add=o.classes.filter(c=>c&&c.title&&c.day&&c.start&&c.end).map(c=>({id:uid(),title:String(c.title).slice(0,120),day:Math.min(7,Math.max(1,+c.day)),start:String(c.start),end:String(c.end),room:String(c.room||''),teacher:String(c.teacher||''),type:TYPES[c.type]?c.type:'other',weeks:['all','odd','even'].includes(c.weeks)?c.weeks:'all'}));S=JSON.parse(JSON.stringify(S));S.classes.push(...add);save();toastUndo('Добавлено пар: '+add.length,()=>{S=old})}else{S=fix(o);save();toastUndo('Данные загружены',()=>{S=old})}}catch(err){toast('Не получилось прочитать текст')}return}
 });
+document.addEventListener('click',e=>{const im=e.target.closest('img[data-zoom]');if(!im)return;$('#zoom-img').src=im.src;$('#zoom').classList.remove('hide')});
+$('#zoom').addEventListener('click',()=>{$('#zoom').classList.add('hide');$('#zoom-img').removeAttribute('src')});
+$('#sched-file').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const ds=$('#sp-date')?.value||ymd(new Date()),sc=$('#sp-scope')?.value||'w';
+  try{const url=await shrink(f,1400,.8);const k=sc==='w'?'w:'+ymd(monday(parse(ds))):'d:'+ds;const cut='w:'+ymd(monday(new Date(Date.now()-35*864e5)));for(const x of Object.keys(PH))if(x.slice(2)<cut.slice(2))delete PH[x];
+    const old=PH[k];PH[k]=url;if(!savePH()){if(old)PH[k]=old;else delete PH[k];return}render();toast('Фото прикреплено')}catch(err){toast('Не получилось открыть фото')}});
 $('#sheet-bg').addEventListener('click',e=>{if(e.target.id==='sheet-bg')closeSheet()});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeSheet();$('#zoom').classList.add('hide')}});
 document.addEventListener('change',e=>{if(e.target.id==='quote'){const k=mkey();getMood(k).quote=e.target.value.slice(0,400);saveMood(k)}});
 $('#mood-file').addEventListener('change',async e=>{const fs=[...e.target.files];e.target.value='';const k=mkey(),md=getMood(k);let n=0;
   for(const f of fs){if(md.photos.length>=9)break;try{md.photos.push(await shrink(f));n++}catch(err){}}
@@ -627,7 +658,7 @@ function reaParse(html){
   const wk=(html.match(/weekNum["'\s:=]+(\d{1,2})/i)||[])[1];
   return {lessons:out,dates,week:wk?+wk:null};
 }
-async function reaFetch(group,week){const r=await fetch('/api/rea?group='+encodeURIComponent(group)+(week!=null?'&week='+week:''));if(!r.ok)throw new Error('http '+r.status);return r.text()}
+async function reaFetch(group,week){const r=await fetch('/api/rea?group='+encodeURIComponent(group.toLowerCase())+(week!=null?'&week='+week:''));if(!r.ok)throw new Error('http '+r.status);return r.text()}
 async function reaLoad(group,silent){
   if(reaBusy)return;reaBusy=true;reaDebug='';if(!silent)render();
   try{
@@ -641,7 +672,7 @@ async function reaLoad(group,silent){
     reaBusy=false;save();if(!silent)toast('Расписание обновлено: '+all.length+' '+plural(all.length,'пара','пары','пар'));
   }catch(e){reaBusy=false;if(!silent&&e!==0)toast(navigator.onLine?'Сайт вуза не ответил, попробуй позже':'Нет интернета',5000);render()}
 }
-if(S.rea&&S.rea.group&&Date.now()-(S.rea.updatedAt||0)>6*36e5&&location.protocol==='https:')reaLoad(S.rea.group,true);
+
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>

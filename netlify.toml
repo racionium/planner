@@ -1,3 +1,19 @@
 [build]
   publish = "."
-  functions = "netlify/functions"
+
+# Schedule import: Netlify forwards these requests to rasp.rea.ru (browsers can't read another site directly).
+[[redirects]]
+  from = "/api/rea"
+  to = "https://rasp.rea.ru/Schedule/ScheduleCard?selection=:group&weekNum=:week&catfilter=0"
+  status = 200
+  force = true
+  query = {group = ":group", week = ":week"}
+  headers = {X-Requested-With = "XMLHttpRequest"}
+
+[[redirects]]
+  from = "/api/rea"
+  to = "https://rasp.rea.ru/Schedule/ScheduleCard?selection=:group&catfilter=0"
+  status = 200
+  force = true
+  query = {group = ":group"}
+  headers = {X-Requested-With = "XMLHttpRequest"}
